@@ -70,7 +70,15 @@ export default function RepairCostDialog({ property, onSave, onCancel }) {
       dir * (key === 'amount' ? (Number(a.amount) || 0) - (Number(b.amount) || 0) : a.date.localeCompare(b.date))));
   };
   const arrow = (key) => (sort && sort.key === key ? (sort.dir === 1 ? ' ▲' : ' ▼') : '');
+  const ariaSort = (key) => (sort && sort.key === key ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none');
   const total = items.reduce((sum, it) => sum + (Number(it.amount) || 0), 0);
+
+  // Contractor filter: case-insensitive "contains". Rows keep their index in `items`; a row being edited stays visible.
+  const [contractorFilter, setContractorFilter] = useState('');
+  const needle = contractorFilter.trim().toLowerCase();
+  const rows = items.map((it, i) => ({ it, i }))
+    .filter(({ it, i }) => !needle || it.contractor.toLowerCase().includes(needle) || (editing && editing.index === i));
+  const shownTotal = rows.reduce((sum, { it }) => sum + (Number(it.amount) || 0), 0);
 
   async function submit(e) {
     e.preventDefault();
@@ -97,9 +105,16 @@ export default function RepairCostDialog({ property, onSave, onCancel }) {
             <table className="repair-table">
               <thead>
                 <tr>
-                  <th><button type="button" className="link" onClick={() => sortBy('date')}>{t('Date')}{arrow('date')}</button></th>
-                  <th><button type="button" className="link" onClick={() => sortBy('amount')}>{t('Amount ($)')}{arrow('amount')}</button></th>
-                  <th>{t('Contractor')}</th>
+                  <th className="sortable" aria-sort={ariaSort('date')}><button type="button" className="link" onClick={() => sortBy('date')}>{t('Date')}{arrow('date')}</button></th>
+                  <th className="sortable" aria-sort={ariaSort('amount')}><button type="button" className="link" onClick={() => sortBy('amount')}>{t('Amount ($)')}{arrow('amount')}</button></th>
+                  <th>
+                    <div className="th-with-filter">
+                      <span>{t('Contractor')}</span>
+                      <input type="search" className="th-filter" value={contractorFilter} list="service-provider-names"
+                        placeholder={t('Filter')} aria-label={t('Filter by contractor')} autoComplete="off"
+                        onChange={(e) => setContractorFilter(e.target.value)} />
+                    </div>
+                  </th>
                   <th>{t('Description')}</th>
                   <th />
                 </tr>
@@ -108,7 +123,10 @@ export default function RepairCostDialog({ property, onSave, onCancel }) {
                 {items.length === 0 && (
                   <tr className="empty"><td colSpan={5}>{t('No repairs yet.')}</td></tr>
                 )}
-                {items.map((it, i) => (editing && editing.index === i ? (
+                {items.length > 0 && rows.length === 0 && (
+                  <tr className="empty"><td colSpan={5}>{t('No repairs match the filter.')}</td></tr>
+                )}
+                {rows.map(({ it, i }) => (editing && editing.index === i ? (
                   <tr key={i} className="editing">
                     <td><input type="date" name="date" value={it.date} onChange={(e) => setItem(i, e)} onKeyDown={onKey}
                       min={`${property.year}-01-01`} max={`${property.year}-12-31`}
@@ -150,9 +168,9 @@ export default function RepairCostDialog({ property, onSave, onCancel }) {
           <div className="repair-footer">
             <button type="button" onClick={addItem} disabled={!!editing}>{t('+ Add repair')}</button>
             <span className="repair-summary">
-              {t('Repairs: {count}', { count: items.length })}
+              {t('Repairs: {count}', { count: rows.length })}
               <span className="sep" aria-hidden="true">·</span>
-              {t('Amount: {total}', { total: formatMoney.format(total) })}
+              {t('Amount: {total}', { total: formatMoney.format(shownTotal) })}
             </span>
           </div>
           {newProviders.length > 0 && (

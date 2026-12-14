@@ -153,6 +153,19 @@ export default function App() {
     refresh();
   }
 
+  async function resetYear() {
+    if (!confirm(t('Zero out all the figures for {year}? Rent, tax, HOA, mortgage, insurance and repair items of every property in this year are cleared. Properties, leases and payments are kept.', { year }))) {
+      return;
+    }
+    const res = await window.api.properties.resetYear(year);
+    if (res.ok) {
+      refresh();
+      toast(t('Figures zeroed out.'));
+    } else {
+      alert(res.error);
+    }
+  }
+
   async function remove(p) {
     if (!confirm(t('Delete {address}, {city}?', { address: p.address, city: p.city }))) {
       return;
@@ -214,6 +227,7 @@ export default function App() {
             >
               {t('Copy from year…')}
             </button>
+            <button onClick={resetYear} disabled={properties.length === 0}>{t('Zero out figures…')}</button>
             <button className="primary" onClick={() => { loadAll(); setAdding(true); }}>{t('+ Add Property…')}</button>
           </div>
         </div>

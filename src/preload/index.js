@@ -76,6 +76,7 @@ contextBridge.exposeInMainWorld('api', {
     add: (year, data) => ipcRenderer.invoke('properties:add', year, data),
     update: (id, data) => ipcRenderer.invoke('properties:update', id, data),
     copyFromYear: (target, source, ids) => ipcRenderer.invoke('properties:copy', target, source, ids),
+    resetYear: (year) => ipcRenderer.invoke('properties:resetYear', year),
     addToYear: (year, ids) => ipcRenderer.invoke('properties:addToYear', year, ids),
     exportYear: (year) => ipcRenderer.invoke('properties:exportYear', year),
     openReport: (id) => ipcRenderer.invoke('properties:openReport', id),

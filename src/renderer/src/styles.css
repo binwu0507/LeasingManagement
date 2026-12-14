@@ -502,7 +502,16 @@ dialog.history-dialog { width: min(1100px, 95vw); max-width: 95vw; }
 .lease-table button.renew { padding: 2px 8px; margin: 0 4px 0 0; font-size: 0.72rem; }
 
 /* Repair items */
-.repair-scroll { max-height: 160px; overflow-y: auto; margin-bottom: 8px; }
+/* Repairs: header (~24px) plus a window of 6 rows (28px each) */
+.repair-scroll { max-height: 192px; overflow-y: auto; margin-bottom: 8px; }
+/* Realtor expenses: header plus a window of 10 rows */
+.repair-scroll.realtor-scroll { max-height: 304px; }
+/* Filter box inside a column header */
+.th-with-filter { display: flex; align-items: center; gap: 8px; }
+.repair-table th input.th-filter {
+  flex: 0 1 160px; min-width: 0; box-sizing: border-box; margin: 0; padding: 1px 6px;
+  font-size: 0.75rem; font-weight: 400; text-transform: none; letter-spacing: 0;
+}
 .repair-table {
   width: 100%;
   border: none;
@@ -526,8 +535,14 @@ dialog.history-dialog { width: min(1100px, 95vw); max-width: 95vw; }
 .repair-table th:nth-child(1), .repair-table td:nth-child(1) { width: 118px; }
 .repair-table th:nth-child(2), .repair-table td:nth-child(2) { width: 84px; }
 .repair-table th:nth-child(5), .repair-table td:nth-child(5) { width: 76px; white-space: nowrap; }
-.repair-table td:not(.row-actions) { padding: 6px 8px; }
+.repair-table td:not(.row-actions) { padding: 2px 8px; }
 .repair-table tr.editing td:not(.row-actions) { padding: 2px 4px; }
+/* Compact rows: 28px tall (24px icon buttons + padding), so the scroll windows below fit whole rows */
+.repair-table tbody tr { height: 28px; }
+.repair-table .row-actions { white-space: nowrap; }
+.repair-table .row-actions .icon-btn { width: 24px; height: 24px; }
+.repair-table .row-actions .icon-btn svg { width: 16px; height: 16px; }
+.repair-table input { padding: 2px 6px; }
 .repair-table td.num { text-align: right; }
 .repair-table th button.link:hover { color: var(--text); text-decoration: underline; }
 .repair-table tr.empty td { color: var(--text-muted); font-style: italic; }
@@ -790,6 +805,12 @@ button.pref-switch:focus-visible { box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.3
 }
 .financial-lists { gap: 20px; }
 .name-list h3 { margin-top: 0; }
+/* Narrow cards: the name field takes its own full-width line, the buttons sit below it on one line */
+.name-list .year-add { flex-wrap: wrap; align-items: center; }
+.name-list .year-add label { flex: 1 1 100%; }
+.name-list .year-add input { width: 100%; box-sizing: border-box; }
+.name-list .year-add button { white-space: nowrap; }
+.name-list .year-add .error { flex: 1 1 100%; }
 .name-list .type-list { max-width: none; }
 .card-body[hidden] { display: none; }
 .card-body > :last-child { margin-bottom: 0; }
@@ -798,6 +819,14 @@ button.pref-switch:focus-visible { box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.3
 .type-list { list-style: none; padding: 0; margin: 0 0 20px; max-width: 520px; }
 .type-list li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border, #d9dde6); }
 .type-name { flex: 1; }
+
+/* Compact rows; the list shows at most 10 of them (10 x 28px) and scrolls beyond that */
+.type-list { max-height: 280px; overflow-y: auto; }
+.type-list li { box-sizing: border-box; height: 28px; padding: 0 4px 0 0; font-size: 0.9rem; }
+.type-list .icon-btn { width: 24px; height: 24px; padding: 0; }
+.type-list .icon-btn svg { width: 15px; height: 15px; }
+.type-list .type-edit input { padding: 1px 6px; font-size: 0.85rem; }
+.type-list .type-edit button { padding: 1px 8px; font-size: 0.8rem; }
 
 .type-edit { display: flex; align-items: center; gap: 8px; flex: 1; }
 .type-edit input { flex: 1; margin: 0; }
@@ -846,6 +875,7 @@ td .icon-btn.danger:hover:not(:disabled), .tenant-line .icon-btn.danger:hover:no
    so the icons line up from row to row whatever the amount's length. */
 .amount-cell { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
 .amount-cell .amount { min-width: 10ch; text-align: right; }
+.amount-cell .repair-count { font-size: 0.75rem; font-weight: 600; color: var(--text-muted); white-space: nowrap; }
 
 /* Icons placed beside an amount in a table cell */
 .icon-btn.inline { vertical-align: middle; margin-right: 4px; }

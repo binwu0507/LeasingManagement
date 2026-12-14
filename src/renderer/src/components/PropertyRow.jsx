@@ -21,6 +21,11 @@ export default function PropertyRow({ property: p, onEdit, onDelete, onPayments,
               <button type="button" className="icon-btn inline small" onClick={() => onRepairs(p)}
                 title={t('Repair cost')} aria-label={t('Repair cost')}>{ICONS.cost}</button>
             )}
+            {col.field === 'repairCost' && (p.repairItems || []).length > 0 && (
+              <span className="repair-count" title={t('Repairs: {count}', { count: p.repairItems.length })}>
+                ×{p.repairItems.length}
+              </span>
+            )}
             {col.field === 'yearlyHoa' && (
               <button type="button" className="icon-btn inline" onClick={() => onHoa(p)}
                 title={t('HOA')} aria-label={t('HOA')}>{ICONS.hoa}</button>

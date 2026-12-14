@@ -33,7 +33,30 @@ export default function RealtorExpenses({ year }) {
   }, [year]);
 
   const list = items || [];
-  const total = list.reduce((sum, it) => sum + it.amount, 0);
+
+  // Display order only: rows keep their index in the saved list, which edit and delete use.
+  const [sort, setSort] = useState({ key: null, dir: 1 });
+  const toggleSort = (key) => setSort((s) => (s.key === key ? { key, dir: -s.dir } : { key, dir: 1 }));
+  const arrow = (key) => (sort.key === key ? (sort.dir === 1 ? ' ▲' : ' ▼') : '');
+  const ariaSort = (key) => (sort.key === key ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none');
+  // Payee filter: case-insensitive "contains"; a row being edited stays visible.
+  const [payeeFilter, setPayeeFilter] = useState('');
+  const needle = payeeFilter.trim().toLowerCase();
+  const rows = list.map((it, i) => ({ it, i }))
+    .filter(({ it, i }) => !needle || it.payee.toLowerCase().includes(needle) || (editing && !editing.isNew && editing.index === i));
+  const shownTotal = rows.reduce((sum, { it }) => sum + it.amount, 0);
+  if (sort.key) {
+    rows.sort((a, b) => {
+      const x = a.it[sort.key];
+      const y = b.it[sort.key];
+      return (x < y ? -1 : x > y ? 1 : 0) * sort.dir || a.i - b.i;
+    });
+  }
+  const sortHeader = (key, label) => (
+    <th className="sortable" aria-sort={ariaSort(key)}>
+      <button type="button" className="link" onClick={() => toggleSort(key)}>{t(label)}{arrow(key)}</button>
+    </th>
+  );
 
   // Saves the whole list; true on success. A payee that is new is added to the service providers.
   async function persist(next, message) {
@@ -105,13 +128,20 @@ export default function RealtorExpenses({ year }) {
 
   return (
     <CollapsibleCard className="year-section" title={t('Realtor Expenses - {year}', { year })}>
-      <div className="repair-scroll">
+      <div className="repair-scroll realtor-scroll">
         <table className="repair-table">
           <thead>
             <tr>
-              <th>{t('Date')}</th>
-              <th>{t('Amount ($)')}</th>
-              <th>{t('Payee')}</th>
+              {sortHeader('date', 'Date')}
+              {sortHeader('amount', 'Amount ($)')}
+              <th>
+                <div className="th-with-filter">
+                  <span>{t('Payee')}</span>
+                  <input type="search" className="th-filter" value={payeeFilter} list="realtor-payee-names"
+                    placeholder={t('Filter')} aria-label={t('Filter by payee')} autoComplete="off"
+                    onChange={(e) => setPayeeFilter(e.target.value)} />
+                </div>
+              </th>
               <th>{t('Description')}</th>
               <th />
             </tr>
@@ -120,7 +150,10 @@ export default function RealtorExpenses({ year }) {
             {items && list.length === 0 && !editing && (
               <tr className="empty"><td colSpan={5}>{t('No realtor expenses yet.')}</td></tr>
             )}
-            {list.map((it, i) => (editing && !editing.isNew && editing.index === i ? editRow(it.id) : (
+            {items && list.length > 0 && rows.length === 0 && (
+              <tr className="empty"><td colSpan={5}>{t('No expenses match the filter.')}</td></tr>
+            )}
+            {rows.map(({ it, i }) => (editing && !editing.isNew && editing.index === i ? editRow(it.id) : (
               <tr key={it.id}>
                 <td>{usDate(it.date)}</td>
                 <td className="num">{formatMoney.format(it.amount)}</td>
@@ -144,9 +177,9 @@ export default function RealtorExpenses({ year }) {
       <div className="repair-footer">
         <button type="button" onClick={startAdd} disabled={items === null || !!editing || busy}>{t('+ Add expense')}</button>
         <span className="repair-summary">
-          {t('Expenses: {count}', { count: list.length })}
+          {t('Expenses: {count}', { count: rows.length })}
           <span className="sep" aria-hidden="true">·</span>
-          {t('Amount: {total}', { total: formatMoney.format(total) })}
+          {t('Amount: {total}', { total: formatMoney.format(shownTotal) })}
         </span>
       </div>
       {isNewProvider && (

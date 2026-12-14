@@ -2006,6 +2006,30 @@ function copyFromYear(targetValue, sourceValue, ids) {
   return copied;
 }
 
+// Blank out every yearly figure of a year (figures not known yet): required amounts back to 0,
+// optional ones to null, HOA breakdown cleared, repair items removed. The houses' records stay,
+// and so do leases, tenants and payments. Rent is derived from payments, so it only drops to 0
+// here when no payment backs it. Returns how many records were reset.
+function resetYear(yearValue) {
+  const year = validYear(yearValue);
+  db.exec('BEGIN');
+  try {
+    db.prepare(`DELETE FROM repair_items WHERE propertyYearId IN
+                (SELECT id FROM property_years WHERE year = ?)`).run(year);
+    const { changes } = db.prepare(`
+      UPDATE property_years
+      SET yearlyRent = 0, propertyTax = 0, yearlyHoa = 0, mortgage = 0,
+          insurance = NULL, mortgageInterest = NULL, hoaFrequency = NULL, hoaAmounts = NULL
+      WHERE year = ?`).run(year);
+    db.exec('COMMIT');
+    syncYearRent(null, year); // keep rent that real payments back
+    return Number(changes);
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
 // Add existing houses (by property id) to a year with a zeroed yearly record each.
 // Houses already in that year are skipped.
 function addHousesToYear(yearValue, propertyIds) {
@@ -2088,4 +2112,4 @@ function latePayments(now = new Date()) {
   return report;
 }
 
-module.exports = { listRealtorExpenses, saveRealtorExpenses, latePayments, listYearPayments, addRentPayment, updateRentPayment, deleteRentPayment, getDeposit, saveDeposit, returnDeposit, addSpecialPayment, updateSpecialPayment, deleteSpecialPayment, init, close, addHousesToYear,listLeases, addLease, updateLease, deleteLease, setLeaseAgreement, getLeaseAgreement, removeLeaseAgreement, listLeaseDocuments, addLeaseDocument, replaceLeaseDocument, getLeaseDocument, removeLeaseDocument, getLeaseFiles, listDocumentTypes, addDocumentType, updateDocumentType, deleteDocumentType, listLookup, addLookup, updateLookup, deleteLookup, listTenants, tenantLeaseHistory, findTenantMatches, addTenant, updateTenant, deleteTenant, listYears, addYear, listProperties, addProperty, updateProperty, list, get, add, update, remove, copyFromYear };
+module.exports = { resetYear, listRealtorExpenses, saveRealtorExpenses, latePayments, listYearPayments, addRentPayment, updateRentPayment, deleteRentPayment, getDeposit, saveDeposit, returnDeposit, addSpecialPayment, updateSpecialPayment, deleteSpecialPayment, init, close, addHousesToYear,listLeases, addLease, updateLease, deleteLease, setLeaseAgreement, getLeaseAgreement, removeLeaseAgreement, listLeaseDocuments, addLeaseDocument, replaceLeaseDocument, getLeaseDocument, removeLeaseDocument, getLeaseFiles, listDocumentTypes, addDocumentType, updateDocumentType, deleteDocumentType, listLookup, addLookup, updateLookup, deleteLookup, listTenants, tenantLeaseHistory, findTenantMatches, addTenant, updateTenant, deleteTenant, listYears, addYear, listProperties, addProperty, updateProperty, list, get, add, update, remove, copyFromYear };
