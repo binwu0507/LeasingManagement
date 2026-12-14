@@ -5,7 +5,8 @@ beforeEach(freshDb);
 
 describe.each([
   ['paymentMethods', 'payment method'],
-  ['receivingBanks', 'receiving bank']
+  ['receivingBanks', 'receiving bank'],
+  ['serviceProviders', 'service provider']
 ])('%s list', (kind, label) => {
   it('adds, renames and deletes names', () => {
     const base = store.listLookup(kind).length;

@@ -24,6 +24,8 @@ The renderer (`src/renderer/src`) holds no data of its own: it calls `window.api
 - `properties` — one row per house, unique on lower(address, city, zip).
 - `property_years` — one row per house per year (rent, tax, HOA, mortgage, insurance, interest); `repair_items` hang off it and the yearly repair cost is their SUM, not a stored column.
 - `leases` belong to a property; tenants link through `lease_tenants` (with an `occupying` flag). A tenant is unique by SSN. Lease files and documents are stored as BLOBs inside the database (`lease_documents`, typed via `document_types`).
+- `service_providers` — an admin-managed name list (Admin > Financial, through the `LOOKUPS` table in store.js). `repair_items.serviceProviderId` references it (RESTRICT, so a provider in use cannot be deleted). The API still carries the contractor as a name: `setRepairItems` matches it to a provider ignoring case and adds a new provider for an unknown name, inside the save's transaction; `withItems` returns the provider's name as `contractor`.
+- `realtor_expenses` — dated expenses of a **year** (not of a property): same shape as repair items, with `serviceProviderId` as the payee (same list, same RESTRICT delete rule). `saveRealtorExpenses(year, items)` replaces the year's list; the API carries the payee as a name in `payee`. They are not part of any property's net income or the yearly summary yet.
 - Rent and HOA are **yearly** amounts (a house can be vacant part of the year); mortgage is monthly.
 - Rules enforced in store.js: no overlapping lease terms on a property, no tenant on two overlapping leases, a tenant on any lease cannot be deleted, houses can only be added to years on/after their purchase date.
 

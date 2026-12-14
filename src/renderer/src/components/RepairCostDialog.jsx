@@ -19,11 +19,21 @@ export default function RepairCostDialog({ property, onSave, onCancel }) {
   const [editing, setEditing] = useState(null);
   const [sort, setSort] = useState(null); // { key: 'date' | 'amount', dir: 1 | -1 }; last header click
 
+  const [providers, setProviders] = useState([]); // service provider names, for the contractor autocomplete
+
   useEffect(() => {
     if (!dialogRef.current.open) {
       dialogRef.current.showModal();
     }
+    window.api.serviceProviders.list().then((res) => res.ok && setProviders(res.data.map((p) => p.name)));
   }, []);
+
+  // Contractors typed that are not service providers yet; saving adds them to the list.
+  const known = new Set(providers.map((n) => n.toLowerCase()));
+  const newProviders = [...new Map(items
+    .map((it) => it.contractor.trim())
+    .filter((n) => n && !known.has(n.toLowerCase()))
+    .map((n) => [n.toLowerCase(), n])).values()];
 
   const setItem = (i, e) => setItems((list) => list.map((it, j) => (j === i ? { ...it, [e.target.name]: e.target.value } : it)));
   const addItem = () => {
@@ -83,56 +93,71 @@ export default function RepairCostDialog({ property, onSave, onCancel }) {
         <h2>{property.address}</h2>
         <fieldset className="repairs">
           <legend>{t('Total repair cost: {total}', { total: formatMoney.format(total) })}</legend>
-          {items.length > 0 && (
-            <div className="repair-scroll">
-              <table className="repair-table">
-                <thead>
-                  <tr>
-                    <th><button type="button" className="link" onClick={() => sortBy('date')}>{t('Date')}{arrow('date')}</button></th>
-                    <th><button type="button" className="link" onClick={() => sortBy('amount')}>{t('Amount ($)')}{arrow('amount')}</button></th>
-                    <th>{t('Contractor')}</th>
-                    <th>{t('Description')}</th>
-                    <th />
+          <div className="repair-scroll">
+            <table className="repair-table">
+              <thead>
+                <tr>
+                  <th><button type="button" className="link" onClick={() => sortBy('date')}>{t('Date')}{arrow('date')}</button></th>
+                  <th><button type="button" className="link" onClick={() => sortBy('amount')}>{t('Amount ($)')}{arrow('amount')}</button></th>
+                  <th>{t('Contractor')}</th>
+                  <th>{t('Description')}</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {items.length === 0 && (
+                  <tr className="empty"><td colSpan={5}>{t('No repairs yet.')}</td></tr>
+                )}
+                {items.map((it, i) => (editing && editing.index === i ? (
+                  <tr key={i} className="editing">
+                    <td><input type="date" name="date" value={it.date} onChange={(e) => setItem(i, e)} onKeyDown={onKey}
+                      min={`${property.year}-01-01`} max={`${property.year}-12-31`}
+                      aria-label={t('Repair date')} autoFocus /></td>
+                    <td><input type="number" name="amount" min={0} step={0.01} value={it.amount}
+                      onChange={(e) => setItem(i, e)} onKeyDown={onKey} aria-label={t('Repair amount')} /></td>
+                    <td><input type="text" name="contractor" value={it.contractor} list="service-provider-names"
+                      maxLength={60} autoComplete="off"
+                      onChange={(e) => setItem(i, e)} onKeyDown={onKey} aria-label={t('Contractor')} /></td>
+                    <td><input type="text" name="description" value={it.description}
+                      onChange={(e) => setItem(i, e)} onKeyDown={onKey} aria-label={t('Repair description')} /></td>
+                    <td className="row-actions">
+                      <button type="button" className="icon-btn ok" onClick={() => setEditing(null)}
+                        title={t('Done')} aria-label={t('Done')}>{ICONS.check}</button>
+                      <button type="button" className="icon-btn danger" onClick={cancelEdit}
+                        title={t('Cancel')} aria-label={t('Cancel')}>{ICONS.remove}</button>
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {items.map((it, i) => (editing && editing.index === i ? (
-                    <tr key={i} className="editing">
-                      <td><input type="date" name="date" value={it.date} onChange={(e) => setItem(i, e)} onKeyDown={onKey}
-                        min={`${property.year}-01-01`} max={`${property.year}-12-31`}
-                        aria-label={t('Repair date')} autoFocus /></td>
-                      <td><input type="number" name="amount" min={0} step={0.01} value={it.amount}
-                        onChange={(e) => setItem(i, e)} onKeyDown={onKey} aria-label={t('Repair amount')} /></td>
-                      <td><input type="text" name="contractor" value={it.contractor}
-                        onChange={(e) => setItem(i, e)} onKeyDown={onKey} aria-label={t('Contractor')} /></td>
-                      <td><input type="text" name="description" value={it.description}
-                        onChange={(e) => setItem(i, e)} onKeyDown={onKey} aria-label={t('Repair description')} /></td>
-                      <td className="row-actions">
-                        <button type="button" className="icon-btn ok" onClick={() => setEditing(null)}
-                          title={t('Done')} aria-label={t('Done')}>{ICONS.check}</button>
-                        <button type="button" className="icon-btn danger" onClick={cancelEdit}
-                          title={t('Cancel')} aria-label={t('Cancel')}>{ICONS.remove}</button>
-                      </td>
-                    </tr>
-                  ) : (
-                    <tr key={i}>
-                      <td>{it.date ? usDate(it.date) : ''}</td>
-                      <td className="num">{it.amount === '' ? '' : formatMoney.format(Number(it.amount) || 0)}</td>
-                      <td>{it.contractor}</td>
-                      <td>{it.description}</td>
-                      <td className="row-actions">
-                        <button type="button" className="icon-btn edit" onClick={() => setEditing({ index: i, original: it })}
-                          title={t('Edit')} aria-label={t('Edit')}>{ICONS.edit}</button>
-                        <button type="button" className="icon-btn danger" onClick={() => removeItem(i)}
-                          title={t('Delete')} aria-label={t('Delete')}>{ICONS.trash}</button>
-                      </td>
-                    </tr>
-                  )))}
-                </tbody>
-              </table>
-            </div>
+                ) : (
+                  <tr key={i}>
+                    <td>{it.date ? usDate(it.date) : ''}</td>
+                    <td className="num">{it.amount === '' ? '' : formatMoney.format(Number(it.amount) || 0)}</td>
+                    <td>{it.contractor}</td>
+                    <td>{it.description}</td>
+                    <td className="row-actions">
+                      <button type="button" className="icon-btn edit" onClick={() => setEditing({ index: i, original: it })}
+                        title={t('Edit')} aria-label={t('Edit')}>{ICONS.edit}</button>
+                      <button type="button" className="icon-btn danger" onClick={() => removeItem(i)}
+                        title={t('Delete')} aria-label={t('Delete')}>{ICONS.trash}</button>
+                    </td>
+                  </tr>
+                )))}
+              </tbody>
+            </table>
+          </div>
+          <datalist id="service-provider-names">
+            {providers.map((name) => <option key={name} value={name} />)}
+          </datalist>
+          <div className="repair-footer">
+            <button type="button" onClick={addItem} disabled={!!editing}>{t('+ Add repair')}</button>
+            <span className="repair-summary">
+              {t('Repairs: {count}', { count: items.length })}
+              <span className="sep" aria-hidden="true">·</span>
+              {t('Amount: {total}', { total: formatMoney.format(total) })}
+            </span>
+          </div>
+          {newProviders.length > 0 && (
+            <p className="hint">{t('New service providers will be added: {names}', { names: newProviders.join(', ') })}</p>
           )}
-          <button type="button" onClick={addItem} disabled={!!editing}>{t('+ Add repair')}</button>
         </fieldset>
 
         {error && <p className="error">{error}</p>}

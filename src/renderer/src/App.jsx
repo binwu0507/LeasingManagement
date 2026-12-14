@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import PropertyTable from './components/PropertyTable.jsx';
 import PropertyForm from './components/PropertyForm.jsx';
 import YearlySummary from './components/YearlySummary.jsx';
+import CollapsibleCard from './components/CollapsibleCard.jsx';
+import RealtorExpenses from './components/RealtorExpenses.jsx';
 import CopyFromYear from './components/CopyFromYear.jsx';
 import AddToYear from './components/AddToYear.jsx';
 import YearSelect from './components/YearSelect.jsx';
@@ -187,7 +189,6 @@ export default function App() {
       </nav>
       <div className="section-head">
         <div className="year-title">
-          <h2>{t('Properties {year}', { year })}</h2>
           <label className="year-picker">
             <select
               aria-label={t('Select another year')}
@@ -202,19 +203,24 @@ export default function App() {
           <button type="button" className="icon-btn" onClick={exportYear} disabled={properties.length === 0}
             title={t('Export year to Excel')} aria-label={t('Export year to Excel')}>{ICONS.excel}</button>
         </div>
-        <div className="header-actions" style={{ margin: 0 }}>
-          <button
-            onClick={() => setCopying(true)}
-            disabled={years.length < 2}
-            title={years.length < 2 ? t('No other year to copy from') : ''}
-          >
-            {t('Copy from year…')}
-          </button>
-          <button className="primary" onClick={() => { loadAll(); setAdding(true); }}>{t('+ Add Property…')}</button>
-        </div>
       </div>
-      <PropertyTable properties={properties} onEdit={setEditing} onDelete={remove} onPayments={setPaymentsFor} onRepairs={setRepairsFor} onHoa={setHoaFor} onReport={openReport} />
-      <YearlySummary properties={properties} />
+      <CollapsibleCard className="year-section" title={t('Properties - {year}', { year })}>
+        <div className="section-head">
+          <div className="header-actions" style={{ margin: 0 }}>
+            <button
+              onClick={() => setCopying(true)}
+              disabled={years.length < 2}
+              title={years.length < 2 ? t('No other year to copy from') : ''}
+            >
+              {t('Copy from year…')}
+            </button>
+            <button className="primary" onClick={() => { loadAll(); setAdding(true); }}>{t('+ Add Property…')}</button>
+          </div>
+        </div>
+        <PropertyTable properties={properties} onEdit={setEditing} onDelete={remove} onPayments={setPaymentsFor} onRepairs={setRepairsFor} onHoa={setHoaFor} onReport={openReport} />
+        <YearlySummary properties={properties} />
+      </CollapsibleCard>
+      <RealtorExpenses year={year} />
     </>
   );
 

@@ -78,6 +78,8 @@ ipcMain.handle('mail:test', async () => {
 
 ipcMain.handle('years:list', () => respond(() => store.listYears()));
 ipcMain.handle('years:add', (event, year) => respond(() => store.addYear(year)));
+ipcMain.handle('realtorExpenses:list', (event, year) => respond(() => store.listRealtorExpenses(year)));
+ipcMain.handle('realtorExpenses:save', (event, year, items) => respond(() => store.saveRealtorExpenses(year, items)));
 ipcMain.handle('leases:list', (event, propertyId) => respond(() => store.listLeases(propertyId)));
 ipcMain.handle('leases:add', (event, propertyId, data) => respond(() => store.addLease(propertyId, data)));
 ipcMain.handle('leases:update', (event, id, data) => respond(() => store.updateLease(id, data)));

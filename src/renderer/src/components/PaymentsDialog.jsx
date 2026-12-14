@@ -358,16 +358,21 @@ export default function PaymentsDialog({ property, year, onClose, addChargeFor =
     const list = inMonth(m);
     const drafting = form && form.month === m && form.id === null;
     const rowCount = Math.max(1, list.length + (drafting ? 1 : 0));
+    // Income of the month: the rent payments for it (deposits are not income).
+    const monthTotal = list.filter((p) => p.paymentType === 'Rent').reduce((s, p) => s + p.amount, 0);
     const monthCell = (
-      <td className="month-cell" rowSpan={rowCount}>
-        <div className="month-cell-inner">
-          <span>{monthName(m)}</span>
-          {lease && (
-            <button type="button" className="icon-btn add" onClick={() => startAdd(m, lease)} disabled={drafting}
-              title={t('Add payment')} aria-label={`${t('Add payment')} — ${monthName(m)}`}>{ICONS.add}</button>
-          )}
-        </div>
-      </td>
+      <>
+        <td className="month-cell" rowSpan={rowCount}>
+          <div className="month-cell-inner">
+            <span>{monthName(m)}</span>
+            {lease && (
+              <button type="button" className="icon-btn add" onClick={() => startAdd(m, lease)} disabled={drafting}
+                title={t('Add payment')} aria-label={`${t('Add payment')} — ${monthName(m)}`}>{ICONS.add}</button>
+            )}
+          </div>
+        </td>
+        <td className="num month-total" rowSpan={rowCount}>{list.length > 0 ? money.format(monthTotal) : ''}</td>
+      </>
     );
     const rows = list.map((p) => (
       <tr key={`${p.id}${p.isReturn ? '-return' : ''}`} className={form && form.id === p.id ? 'editing' : ''}>
@@ -404,6 +409,7 @@ export default function PaymentsDialog({ property, year, onClose, addChargeFor =
             <thead>
               <tr>
                 <th>{t('Month')}</th>
+                <th className="num">{t('Month total')}</th>
                 <th>{t('Date')}</th>
                 <th>{t('Type')}</th>
                 <th className="num">{t('Amount ($)')}</th>
@@ -418,7 +424,7 @@ export default function PaymentsDialog({ property, year, onClose, addChargeFor =
               return (
                 <tbody key={key}>
                   <tr className="lease-row">
-                    <th colSpan={7}>
+                    <th colSpan={8}>
                       <button type="button" className="group-toggle" aria-expanded={open} onClick={() => toggleGroup(key)}>
                         <span className="chevron" aria-hidden="true">{open ? '▾' : '▸'}</span>
                         {g.lease
@@ -433,8 +439,9 @@ export default function PaymentsDialog({ property, year, onClose, addChargeFor =
             })}
             <tfoot>
               <tr>
-                <td colSpan={3}>{t('Total received')}</td>
+                <td colSpan={4}>{t('Total received')}</td>
                 <td className="num">{money.format(total)}</td>
+                <td colSpan={3} />
                 <td colSpan={3} />
               </tr>
             </tfoot>

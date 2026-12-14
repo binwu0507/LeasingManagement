@@ -4,7 +4,7 @@ const path = require('path');
 const { app } = require('electron');
 const { DatabaseSync } = require('node:sqlite');
 
-const SCHEMA_VERSION = 27;
+const SCHEMA_VERSION = 30;
 // A lease's last day for overlap, rent, vacancy and late checks: the move-out date once the lease was
 // ended early (earlyTermination = 1, set by store.js), otherwise the contract end date. Needs a `leases`
 // table or alias named `l`.
@@ -31,13 +31,15 @@ const isValidDate = (s) => {
   return Boolean(dt) && dt.getUTCMonth() === +m[2] - 1 && dt.getUTCDate() === +m[3];
 };
 
-// Normalize and check the itemized repair list. Date and amount are required per item.
-function cleanRepairItems(items) {
+// Normalize and check an itemized list (repair items, realtor expenses). `label` starts the error
+// messages; `who` is the name of the field that holds the contractor / payee name.
+// Date and amount are required per item.
+function cleanItems(items, label, who) {
   if (items === undefined || items === null) {
     return [];
   }
   if (!Array.isArray(items)) {
-    throw new Error('Repair items must be a list.');
+    throw new Error(`${label}s must be a list.`);
   }
   return items.map((item, i) => {
     const n = i + 1;
@@ -45,27 +47,33 @@ function cleanRepairItems(items) {
     const clean = {
       date: typeof it.date === 'string' ? it.date.trim() : '',
       amount: it.amount === '' || it.amount === null || it.amount === undefined ? NaN : Number(it.amount),
-      contractor: typeof it.contractor === 'string' ? it.contractor.trim() : '',
+      [who]: typeof it[who] === 'string' ? it[who].trim() : '',
       description: typeof it.description === 'string' ? it.description.trim() : ''
     };
     if (!isValidDate(clean.date)) {
-      throw new Error(`Repair item ${n}: date must be a valid date.`);
+      throw new Error(`${label} ${n}: date must be a valid date.`);
     }
     if (!Number.isFinite(clean.amount) || clean.amount < 0) {
-      throw new Error(`Repair item ${n}: amount must be a number, 0 or greater.`);
+      throw new Error(`${label} ${n}: amount must be a number, 0 or greater.`);
+    }
+    if (clean[who].length > 60) {
+      throw new Error(`${label} ${n}: the ${who} name is too long (60 characters maximum).`);
     }
     return clean;
   });
 }
+const cleanRepairItems = (items) => cleanItems(items, 'Repair item', 'contractor');
+const cleanRealtorExpenses = (items) => cleanItems(items, 'Realtor expense', 'payee');
 
-// Every repair must be dated in the year of the record it belongs to.
-function assertRepairsInYear(items, year) {
+// Every item must be dated in the year of the record it belongs to.
+function assertItemsInYear(items, year, label) {
   items.forEach((it, i) => {
     if (it.date.slice(0, 4) !== String(year)) {
-      throw new Error(`Repair item ${i + 1}: the date must be in ${year}.`);
+      throw new Error(`${label} ${i + 1}: the date must be in ${year}.`);
     }
   });
 }
+const assertRepairsInYear = (items, year) => assertItemsInYear(items, year, 'Repair item');
 
 // Normalize and check a property's leasing contracts. Start/end dates and rent are required;
 // move-in/move-out dates and tenant names are optional.
@@ -582,7 +590,109 @@ function init(dbPath) {
       COMMIT;
     `);
   }
+  if (version < 28) {
+    migrateToV28();
+  }
+  if (version < 29) {
+    migrateToV29();
+  }
+  if (version < 30) {
+    migrateToV30();
+  }
   db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+}
+
+// v28: an admin-managed list of service providers (Admin > Financial). It starts with every contractor
+// already typed on a repair item (trimmed, duplicates ignoring case merged; names over 60 characters,
+// the admin limit, are skipped). Repair items still keep the contractor as text.
+function migrateToV28() {
+  db.exec('BEGIN');
+  try {
+    db.exec(`
+      CREATE TABLE service_providers (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL UNIQUE COLLATE NOCASE
+      );
+      INSERT OR IGNORE INTO service_providers (name)
+        SELECT DISTINCT trim(contractor) FROM repair_items
+        WHERE trim(contractor) != '' AND length(trim(contractor)) <= 60
+        ORDER BY trim(contractor) COLLATE NOCASE;
+      PRAGMA user_version = 28;
+    `);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
+// v29: a repair item's contractor becomes a reference to a service provider instead of text. Any
+// contractor name not on the list yet is added first (whatever its length), then each item is linked to
+// its provider by name, ignoring case and surrounding spaces; items without a contractor keep NULL. A
+// provider that repair items use cannot be deleted (RESTRICT). The table is rebuilt to drop the text column.
+function migrateToV29() {
+  db.exec('PRAGMA foreign_keys = OFF');
+  db.exec('BEGIN');
+  try {
+    db.exec(`
+      INSERT OR IGNORE INTO service_providers (name)
+        SELECT DISTINCT trim(contractor) FROM repair_items
+        WHERE trim(contractor) != ''
+        ORDER BY trim(contractor) COLLATE NOCASE;
+      CREATE TABLE repair_items_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        propertyYearId INTEGER NOT NULL REFERENCES property_years(id) ON DELETE CASCADE,
+        date TEXT NOT NULL,
+        amount REAL NOT NULL CHECK (amount >= 0),
+        serviceProviderId INTEGER REFERENCES service_providers(id) ON DELETE RESTRICT,
+        description TEXT NOT NULL DEFAULT ''
+      );
+      INSERT INTO repair_items_new (id, propertyYearId, date, amount, serviceProviderId, description)
+        SELECT r.id, r.propertyYearId, r.date, r.amount,
+          (SELECT p.id FROM service_providers p WHERE p.name = trim(r.contractor)), r.description
+        FROM repair_items r;
+      DROP TABLE repair_items;
+      ALTER TABLE repair_items_new RENAME TO repair_items;
+      CREATE INDEX idx_repair_items_year ON repair_items (propertyYearId);
+      CREATE INDEX idx_repair_items_provider ON repair_items (serviceProviderId);
+    `);
+    if (db.prepare('PRAGMA foreign_key_check').all().length > 0) {
+      throw new Error('Migration v29 left foreign key violations.');
+    }
+    db.exec('PRAGMA user_version = 29');
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON');
+  }
+}
+
+// v30: realtor expenses of a year (Properties page > Realtor Expenses). Like repair items, but tied to
+// the year, not a property, with the payee as a reference to a service provider (RESTRICT: a provider
+// in use cannot be deleted).
+function migrateToV30() {
+  db.exec('BEGIN');
+  try {
+    db.exec(`
+      CREATE TABLE realtor_expenses (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        year INTEGER NOT NULL REFERENCES years(year) ON DELETE CASCADE,
+        date TEXT NOT NULL,
+        amount REAL NOT NULL CHECK (amount >= 0),
+        serviceProviderId INTEGER REFERENCES service_providers(id) ON DELETE RESTRICT,
+        description TEXT NOT NULL DEFAULT ''
+      );
+      CREATE INDEX idx_realtor_expenses_year ON realtor_expenses (year);
+      CREATE INDEX idx_realtor_expenses_provider ON realtor_expenses (serviceProviderId);
+      PRAGMA user_version = 30;
+    `);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
 }
 
 const HOA_PERIODS = { Yearly: 1, 'Half-Yearly': 2, Monthly: 12 };
@@ -1524,9 +1634,10 @@ function deleteDocumentType(id) {
 
 // Receiving banks and payment methods (Admin > Financial): simple unique-name lists.
 const LOOKUPS = {
-  receivingBanks: { table: 'receiving_banks', label: 'receiving bank' },
-  paymentMethods: { table: 'payment_methods', label: 'payment method' },
-  specialCategories: { table: 'special_categories', label: 'special income category' }
+  receivingBanks: { table: 'receiving_banks', label: 'receiving bank', usedBy: 'payments' },
+  paymentMethods: { table: 'payment_methods', label: 'payment method', usedBy: 'payments' },
+  specialCategories: { table: 'special_categories', label: 'special income category', usedBy: 'payments' },
+  serviceProviders: { table: 'service_providers', label: 'service provider', usedBy: 'repair items or realtor expenses' }
 };
 function lookup(kind) {
   const l = Object.hasOwn(LOOKUPS, kind) ? LOOKUPS[kind] : null;
@@ -1574,7 +1685,7 @@ function deleteLookup(kind, id) {
   try {
     db.prepare(`DELETE FROM ${l.table} WHERE id = ?`).run(id);
   } catch (err) {
-    throw new Error(/FOREIGN KEY/.test(err.message) ? `This ${l.label} is used by payments and cannot be deleted.` : err.message);
+    throw new Error(/FOREIGN KEY/.test(err.message) ? `This ${l.label} is used by ${l.usedBy} and cannot be deleted.` : err.message);
   }
   return listLookup(kind);
 }
@@ -1662,9 +1773,11 @@ function vacantDays(propertyId, year, purchaseDate) {
 
 // A yearly record plus its itemized repairs (oldest first) and its vacant days.
 function withItems(row) {
+  // The contractor is the name of the linked service provider ('' when none).
   const repairItems = db.prepare(`
-    SELECT id, date, amount, contractor, description FROM repair_items
-    WHERE propertyYearId = ? ORDER BY date, id
+    SELECT r.id, r.date, r.amount, COALESCE(p.name, '') AS contractor, r.description
+    FROM repair_items r LEFT JOIN service_providers p ON p.id = r.serviceProviderId
+    WHERE r.propertyYearId = ? ORDER BY r.date, r.id
   `).all(row.id).map(toPlain);
   // The HOA breakdown: how it is paid and the amount of each period (a single yearly amount if never set).
   const hoaFrequency = row.hoaFrequency || 'Yearly';
@@ -1675,16 +1788,69 @@ function withItems(row) {
   };
 }
 
-// Replace a record's repair items with the given (already validated) list.
+// Returns a function that turns a contractor / payee name into a service provider id: an existing
+// provider (matched ignoring case) or a new one added to the list; a blank name gives null.
+// Call inside a transaction, so a failed save does not leave the new providers behind.
+function providerResolver() {
+  const find = db.prepare('SELECT id FROM service_providers WHERE name = ?');
+  const create = db.prepare('INSERT INTO service_providers (name) VALUES (?)');
+  return (name) => {
+    if (!name) {
+      return null;
+    }
+    const found = find.get(name);
+    return found ? found.id : Number(create.run(name).lastInsertRowid);
+  };
+}
+
+// Replace a record's repair items with the given (already validated) list. Call inside a transaction.
 function setRepairItems(yearRecordId, items) {
   db.prepare('DELETE FROM repair_items WHERE propertyYearId = ?').run(yearRecordId);
+  const providerId = providerResolver();
   const insert = db.prepare(`
-    INSERT INTO repair_items (propertyYearId, date, amount, contractor, description)
+    INSERT INTO repair_items (propertyYearId, date, amount, serviceProviderId, description)
     VALUES (?, ?, ?, ?, ?)
   `);
   for (const it of items) {
-    insert.run(yearRecordId, it.date, it.amount, it.contractor, it.description);
+    insert.run(yearRecordId, it.date, it.amount, providerId(it.contractor), it.description);
   }
+}
+
+// Realtor expenses of a year (Properties page): same shape as repair items, but tied to the year
+// itself, not to a property. The payee is a service provider, shown by name.
+function listRealtorExpenses(yearValue) {
+  const year = validYear(yearValue);
+  return db.prepare(`
+    SELECT e.id, e.date, e.amount, COALESCE(p.name, '') AS payee, e.description
+    FROM realtor_expenses e LEFT JOIN service_providers p ON p.id = e.serviceProviderId
+    WHERE e.year = ? ORDER BY e.date, e.id
+  `).all(year).map(toPlain);
+}
+
+// Replaces the year's expenses with the given list (like the repair items) and returns the saved list.
+function saveRealtorExpenses(yearValue, items) {
+  const year = validYear(yearValue);
+  if (!db.prepare('SELECT 1 FROM years WHERE year = ?').get(year)) {
+    throw new Error(`Year ${year} was not found.`);
+  }
+  const clean = cleanRealtorExpenses(items);
+  assertItemsInYear(clean, year, 'Realtor expense');
+  db.exec('BEGIN');
+  try {
+    db.prepare('DELETE FROM realtor_expenses WHERE year = ?').run(year);
+    const providerId = providerResolver();
+    const insert = db.prepare(`
+      INSERT INTO realtor_expenses (year, date, amount, serviceProviderId, description) VALUES (?, ?, ?, ?, ?)
+    `);
+    for (const it of clean) {
+      insert.run(year, it.date, it.amount, providerId(it.payee), it.description);
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+  return listRealtorExpenses(year);
 }
 
 function pick(obj, fields) {
@@ -1922,4 +2088,4 @@ function latePayments(now = new Date()) {
   return report;
 }
 
-module.exports = { latePayments, listYearPayments, addRentPayment, updateRentPayment, deleteRentPayment, getDeposit, saveDeposit, returnDeposit, addSpecialPayment, updateSpecialPayment, deleteSpecialPayment, init, close, addHousesToYear,listLeases, addLease, updateLease, deleteLease, setLeaseAgreement, getLeaseAgreement, removeLeaseAgreement, listLeaseDocuments, addLeaseDocument, replaceLeaseDocument, getLeaseDocument, removeLeaseDocument, getLeaseFiles, listDocumentTypes, addDocumentType, updateDocumentType, deleteDocumentType, listLookup, addLookup, updateLookup, deleteLookup, listTenants, tenantLeaseHistory, findTenantMatches, addTenant, updateTenant, deleteTenant, listYears, addYear, listProperties, addProperty, updateProperty, list, get, add, update, remove, copyFromYear };
+module.exports = { listRealtorExpenses, saveRealtorExpenses, latePayments, listYearPayments, addRentPayment, updateRentPayment, deleteRentPayment, getDeposit, saveDeposit, returnDeposit, addSpecialPayment, updateSpecialPayment, deleteSpecialPayment, init, close, addHousesToYear,listLeases, addLease, updateLease, deleteLease, setLeaseAgreement, getLeaseAgreement, removeLeaseAgreement, listLeaseDocuments, addLeaseDocument, replaceLeaseDocument, getLeaseDocument, removeLeaseDocument, getLeaseFiles, listDocumentTypes, addDocumentType, updateDocumentType, deleteDocumentType, listLookup, addLookup, updateLookup, deleteLookup, listTenants, tenantLeaseHistory, findTenantMatches, addTenant, updateTenant, deleteTenant, listYears, addYear, listProperties, addProperty, updateProperty, list, get, add, update, remove, copyFromYear };

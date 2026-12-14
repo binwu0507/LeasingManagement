@@ -13,6 +13,10 @@ contextBridge.exposeInMainWorld('api', {
     list: () => ipcRenderer.invoke('years:list'),
     add: (year) => ipcRenderer.invoke('years:add', year)
   },
+  realtorExpenses: {
+    list: (year) => ipcRenderer.invoke('realtorExpenses:list', year),
+    save: (year, items) => ipcRenderer.invoke('realtorExpenses:save', year, items)
+  },
   leases: {
     list: (propertyId) => ipcRenderer.invoke('leases:list', propertyId),
     add: (propertyId, data) => ipcRenderer.invoke('leases:add', propertyId, data),
@@ -55,6 +59,7 @@ contextBridge.exposeInMainWorld('api', {
   receivingBanks: lookupApi('receivingBanks'),
   paymentMethods: lookupApi('paymentMethods'),
   specialCategories: lookupApi('specialCategories'),
+  serviceProviders: lookupApi('serviceProviders'),
   tenants: {
     list: () => ipcRenderer.invoke('tenants:list'),
     history: (id) => ipcRenderer.invoke('tenants:history', id),

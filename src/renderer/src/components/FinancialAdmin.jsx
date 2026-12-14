@@ -20,8 +20,14 @@ const SPECIAL_TEXT = {
   added: 'Category added.', saved: 'Category saved.', deleted: 'Category deleted.',
   exists: 'That category already exists.', confirm: 'Delete the category "{name}"?'
 };
+const PROVIDER_TEXT = {
+  heading: 'Service Providers', empty: 'No service providers yet.', name: 'Service provider name',
+  add: 'Add provider', edit: 'Edit provider', del: 'Delete provider',
+  added: 'Service provider added.', saved: 'Service provider saved.', deleted: 'Service provider deleted.',
+  exists: 'That service provider already exists.', confirm: 'Delete the service provider "{name}"?'
+};
 
-/** Admin > Financial: the receiving banks and the payment methods. */
+/** Admin > Financial: the receiving banks, payment methods, special income categories and service providers. */
 export default function FinancialAdmin() {
   const t = useT();
   return (
@@ -30,6 +36,7 @@ export default function FinancialAdmin() {
         <NameListAdmin api={window.api.receivingBanks} text={BANK_TEXT} />
         <NameListAdmin api={window.api.paymentMethods} text={METHOD_TEXT} />
         <NameListAdmin api={window.api.specialCategories} text={SPECIAL_TEXT} />
+        <NameListAdmin api={window.api.serviceProviders} text={PROVIDER_TEXT} />
       </div>
     </CollapsibleCard>
   );
