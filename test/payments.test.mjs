@@ -1,3 +1,7 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { store, freshDb, setup, payment, lease } from './helpers.mjs';
 
@@ -61,7 +65,7 @@ describe('rent payments', () => {
     expect(store.listYearPayments(ctx.property.id, 2025)).toHaveLength(0);
   });
 
-  it('counts yearly rent income in the year the money was received', () => {
+  it('counts yearly rent income in the year of the month it is for, even when paid in advance', () => {
     const id = ctx.property.id;
     store.addYear(2025);
     store.addYear(2026);
@@ -70,15 +74,37 @@ describe('rent payments', () => {
     const l2 = store.addLease(id, lease({ startDate: '2026-01-01', endDate: '2026-12-31' }));
     store.addRentPayment(l2.id, 2026, payment(ctx, { forMonth: '2026-01', paymentDate: '2025-12-28', amount: 1000 }));
     const rent = (y) => store.list(y).find((r) => r.propertyId === id).yearlyRent;
-    expect(rent(2025)).toBe(1000);
-    expect(rent(2026)).toBe(0);
-    // Moving the received date into 2026 moves the income with it.
+    expect(rent(2025)).toBe(0);
+    expect(rent(2026)).toBe(1000);
+    // Changing the received date does not move the income.
     const [row] = store.listYearPayments(id, 2026);
     store.updateRentPayment(row.id, 2026, payment(ctx, { forMonth: '2026-01', paymentDate: '2026-01-05', amount: 1000 }));
     expect(rent(2025)).toBe(0);
     expect(rent(2026)).toBe(1000);
     store.deleteRentPayment(row.id);
     expect(rent(2026)).toBe(0);
+  });
+
+  it('clears prepaid rent that an older version stored under the year it was received', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'leasing-test-'));
+    const file = path.join(dir, 'test.db');
+    try {
+      store.close();
+      store.init(file);
+      const c = setup();
+      const id = c.property.id;
+      store.addYear(2025);
+      store.addHousesToYear(2025, [id]);
+      const l2 = store.addLease(id, lease({ startDate: '2026-01-01', endDate: '2026-12-31' }));
+      store.addRentPayment(l2.id, 2026, payment(c, { forMonth: '2026-01', paymentDate: '2025-12-28', amount: 1000 }));
+      const raw = new DatabaseSync(file);
+      raw.prepare('UPDATE property_years SET yearlyRent = 1000 WHERE propertyId = ? AND year = 2025').run(id);
+      raw.close();
+      expect(store.list(2025).find((r) => r.propertyId === id).yearlyRent).toBe(0);
+    } finally {
+      freshDb(); // releases the temp file
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('rejects a bad amount, date and rent kind', () => {

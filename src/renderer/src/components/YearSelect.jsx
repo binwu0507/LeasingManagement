@@ -7,7 +7,7 @@ import DocumentTypesAdmin from './DocumentTypesAdmin.jsx';
 import EmailSettings from './EmailSettings.jsx';
 import CollapsibleCard from './CollapsibleCard.jsx';
 import FinancialAdmin from './FinancialAdmin.jsx';
-import { usDate } from '../finance.js';
+import { usDate, money } from '../finance.js';
 import { useT, usePrefs } from '../i18n.jsx';
 import { toast } from '../toast.js';
 
@@ -40,6 +40,18 @@ function statusKind(p) {
   const [y, m, d] = p.currentLeaseEnd.split('-').map(Number);
   const days = Math.round((new Date(y, m - 1, d) - today) / 86400000);
   return days <= 60 ? { kind: 'expiring', days } : { kind: null };
+}
+
+// Multi-line hover text for the current-lease cell: term, monthly rent and tenants.
+function leaseTip(p, t) {
+  if (!p.currentLeaseStart) {
+    return undefined;
+  }
+  return [
+    `${t('Term')}: ${usDate(p.currentLeaseStart)} – ${usDate(p.currentLeaseEnd)}`,
+    `${t('Rent ($/mo)')}: ${money.format(p.currentLeaseRent)}`,
+    `${t('Tenants')}: ${p.currentLeaseTenants.length ? p.currentLeaseTenants.join(', ') : '—'}`
+  ].join('\n');
 }
 
 function statusOf(p, t) {
@@ -233,6 +245,7 @@ export default function YearSelect({ years, properties, onSelect, onAddYear, onE
                 <th className="sortable" aria-sort={ariaSort('purchaseDate')}>
                   <button type="button" className="link" onClick={() => toggleSort('purchaseDate')}>{t('Purchase Date')}{arrow('purchaseDate')}</button>
                 </th>
+                <th>{t('Current lease')}</th>
                 <th>{t('Status')}</th>
                 <th>{t('Actions')}</th>
               </tr>
@@ -259,6 +272,7 @@ export default function YearSelect({ years, properties, onSelect, onAddYear, onE
                   <td className="num">{p.bathrooms}</td>
                   <td className="num">{p.sqft}</td>
                   <td>{usDate(p.purchaseDate)}</td>
+                  <td title={leaseTip(p, t)}>{p.currentLeaseStart ? `${usDate(p.currentLeaseStart)} – ${usDate(p.currentLeaseEnd)}` : ''}</td>
                   <td>{statusOf(p, t)}</td>
                   <td className="row-actions">
                     <button type="button" className="icon-btn" onClick={() => onEdit(p)}

@@ -106,7 +106,7 @@ function paymentMail(c) {
     `Tenants: ${c.tenantNames.length ? c.tenantNames.join(', ') : 'none listed'}`,
     `Lease: ${us(c.leaseStart)} - ${us(c.leaseEnd)}`);
   if (c.yearlyRent !== null) {
-    lines.push(`Rent received in ${c.year} so far: ${usd(c.yearlyRent)}`);
+    lines.push(`Rent received for ${c.year} so far: ${usd(c.yearlyRent)}`);
   }
   const subject = `Rent payment ${verb}: ${c.address} - ${usd(latest.amount)} (${us(latest.paymentDate)})`;
   return { subject, body: lines.join('\r\n') };

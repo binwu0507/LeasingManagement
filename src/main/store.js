@@ -1287,17 +1287,21 @@ function assertPaymentInYear(clean, yearValue) {
   }
 }
 
-// The yearly rent of a house-year is the rent actually received: its rent payments dated in the
-// year up to today. Pass `propertyId` to recompute one house (even down to 0 after deleting its last
-// payment), or null to refresh every house that has rent payments in the year (keeps the figure in
-// step as payment dates pass, and leaves records that never had payments alone).
+// The yearly rent of a house-year is the rent received so far for the months of that year: rent paid
+// in advance in December for January belongs to the new year. Pass `propertyId` to recompute one house
+// (even down to 0 after deleting its last payment), or null to refresh every house that has rent
+// payments for or dated in the year (keeps the figure in step as payment dates pass, clears prepaid
+// rent once stored under the year it was received, and leaves records that never had payments alone).
 function syncYearRent(propertyId, year) {
   const rentIn = `FROM lease_payments pay JOIN leases l ON l.id = pay.leaseId
     WHERE l.propertyId = property_years.propertyId AND pay.paymentType = 'Rent'
-      AND substr(pay.paymentDate, 1, 4) = CAST(property_years.year AS TEXT)`;
+`;
+  const inYear = (column) => `substr(pay.${column}, 1, 4) = CAST(property_years.year AS TEXT)`;
   db.prepare(`UPDATE property_years SET yearlyRent =
-      (SELECT COALESCE(SUM(pay.amount), 0) ${rentIn} AND pay.paymentDate <= date('now', 'localtime'))
-    WHERE year = ? ${propertyId === null ? `AND EXISTS (SELECT 1 ${rentIn})` : 'AND propertyId = ?'}`)
+      (SELECT COALESCE(SUM(pay.amount), 0) ${rentIn} AND ${inYear('forMonth')} AND pay.paymentDate <= date('now', 'localtime'))
+    WHERE year = ? ${propertyId === null
+      ? `AND EXISTS (SELECT 1 ${rentIn} AND (${inYear('forMonth')} OR ${inYear('paymentDate')}))`
+      : 'AND propertyId = ?'}`)
     .run(...(propertyId === null ? [year] : [year, propertyId]));
 }
 
@@ -1313,8 +1317,7 @@ function addRentPayment(leaseId, yearValue, data) {
     VALUES (?, 'Rent', ?, ?, ?, ?, ?, ?)`)
     .run(leaseId, clean.rentKind, clean.amount, clean.paymentDate, clean.paymentMethodId, clean.receivingBankId, clean.forMonth);
   const year = validYear(yearValue);
-  // Income counts in the year the money was received, which may differ from the month it is for.
-  syncYearRent(db.prepare('SELECT propertyId FROM leases WHERE id = ?').get(leaseId).propertyId, Number(clean.paymentDate.slice(0, 4)));
+  syncYearRent(db.prepare('SELECT propertyId FROM leases WHERE id = ?').get(leaseId).propertyId, year);
   return paymentChange('added', leaseId, year, null, clean);
 }
 
@@ -1359,7 +1362,7 @@ function updateRentPayment(id, yearValue, data) {
     .run(clean.rentKind, clean.amount, clean.paymentDate, clean.paymentMethodId, clean.receivingBankId, clean.forMonth, id);
   const year = validYear(yearValue);
   const propertyId = db.prepare('SELECT propertyId FROM leases WHERE id = ?').get(before.leaseId).propertyId;
-  for (const y of new Set([before.paymentDate.slice(0, 4), clean.paymentDate.slice(0, 4)])) {
+  for (const y of new Set([before.forMonth.slice(0, 4), clean.forMonth.slice(0, 4)])) {
     syncYearRent(propertyId, Number(y));
   }
   return paymentChange('updated', before.leaseId, year, before, clean);
@@ -1372,7 +1375,7 @@ function deleteRentPayment(id) {
   if (!row) {
     return null;
   }
-  const year = Number(row.paymentDate.slice(0, 4));
+  const year = Number(row.forMonth.slice(0, 4));
   db.prepare('DELETE FROM lease_payments WHERE id = ?').run(id);
   syncYearRent(row.propertyId, year);
   return paymentChange('deleted', row.leaseId, year, row, null);
@@ -1696,10 +1699,23 @@ function listProperties() {
   const t = new Date();
   const today = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
   const current = db.prepare(
-    `SELECT MAX(${EFFECTIVE_END}) AS endDate FROM leases l WHERE l.propertyId = ? AND l.startDate <= ? AND ${EFFECTIVE_END} >= ?`);
+    `SELECT l.id AS id, l.startDate AS startDate, ${EFFECTIVE_END} AS endDate, l.monthlyRent AS monthlyRent FROM leases l
+     WHERE l.propertyId = ? AND l.startDate <= ? AND ${EFFECTIVE_END} >= ?
+     ORDER BY ${EFFECTIVE_END} DESC LIMIT 1`);
+  const tenantNames = db.prepare(`SELECT t.firstName, t.lastName FROM lease_tenants lt
+    JOIN tenants t ON t.id = lt.tenantId WHERE lt.leaseId = ? ORDER BY t.lastName, t.firstName`);
   const late = new Set(latePayments().items.map((i) => i.propertyId)); // rent unpaid this month
   return db.prepare(`${SELECT_HOUSE} ORDER BY lower(address), id`).all()
-    .map((r) => ({ ...toPlain(r), currentLeaseEnd: current.get(r.id, today, today).endDate || null, lateRent: late.has(r.id) }));
+    .map((r) => {
+      const cur = current.get(r.id, today, today);
+      return {
+        ...toPlain(r),
+        currentLeaseStart: cur?.startDate || null, currentLeaseEnd: cur?.endDate || null,
+        currentLeaseRent: cur ? cur.monthlyRent : null,
+        currentLeaseTenants: cur ? tenantNames.all(cur.id).map((n) => `${n.firstName} ${n.lastName}`) : [],
+        lateRent: late.has(r.id)
+      };
+    });
 }
 
 // Validate only the house fields; any yearly data in `data` is ignored (placeholders

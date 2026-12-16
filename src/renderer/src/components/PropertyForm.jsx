@@ -22,7 +22,7 @@ const CALC_ICON = (
 );
 
 // Calculator icon beside the yearly rent input; its panel lists the rent payments actually
-// received this year up to today. The yearly rent is that total, kept up to date by the main
+// for this year's months, received up to today. The yearly rent is that total, kept up to date by the main
 // process whenever payments change, so the input beside it is read-only.
 function RentCalculator({ propertyId, year }) {
   const t = useT();
@@ -49,7 +49,7 @@ function RentCalculator({ propertyId, year }) {
         title={t('Calculate from payments')} aria-label={t('Calculate from payments')}>{CALC_ICON}</button>
       {open && payments && (
         <div className="calc-panel" role="dialog" aria-label={t('Rent payments')}>
-          <p className="hint">{t('Rent payments received in {year} up to today', { year })}</p>
+          <p className="hint">{t('Rent payments for {year}, received up to today', { year })}</p>
           {payments.length === 0 && <p className="hint">{t('No rent payments recorded yet.')}</p>}
           {payments.length > 0 && (
             <div className="calc-scroll">
